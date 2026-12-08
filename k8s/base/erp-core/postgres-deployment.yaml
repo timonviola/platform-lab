@@ -1,0 +1,65 @@
+# Single-replica Deployment+PVC rather than a StatefulSet: this is a demo
+# with exactly one Postgres instance and no need for stable network
+# identity, ordered rollout, or per-replica volumes -- a StatefulSet would be
+# overkill here. If this ever needed real HA/replication, StatefulSet (or a
+# managed Postgres operator) would be the right call.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: erp-postgres
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: erp-postgres
+    app.kubernetes.io/part-of: paper-company
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # avoid two pods racing for the same RWO PVC
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: erp-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: erp-postgres
+        app.kubernetes.io/part-of: paper-company
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: erp
+            - name: POSTGRES_PASSWORD
+              value: erp # demo-only, obviously-fake credential
+            - name: POSTGRES_DB
+              value: erp_core
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "erp", "-d", "erp_core"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "erp", "-d", "erp_core"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: erp-postgres-data

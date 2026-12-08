@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: erp-core-config
+  namespace: erp
+data:
+  # Non-secret env only — DATABASE_URL (which embeds the demo DB password)
+  # is set directly on the Deployment's env, not here.
+  BATCH_INTERVAL_SECONDS: "120"
+  BATCH_LOCK_SECONDS: "3"
+  IDOC_OUTBOUND_DIR: "/app/idoc_outbound"
+  IDOC_INBOUND_DIR: "/app/idoc_inbound"
+  # WEBHOOK_URL intentionally unset here — erp-core logs events instead of
+  # POSTing them until event-backbone (or another consumer) is wired up.

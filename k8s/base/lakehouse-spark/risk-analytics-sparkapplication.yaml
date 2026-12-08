@@ -1,0 +1,107 @@
+# Job 2 — "compute-intensive pattern": one-shot batch job, multi-way join +
+# windowed z-score anomaly detection over a scaled-up synthetic dataset,
+# writing gold.risk_flags. See lakehouse-spark/README.md for local timing
+# numbers and docs/contracts.md for the table contracts.
+#
+# One-shot SparkApplication, submitted on demand by `make spark-heavy`
+# (restartPolicy: Never). Running it nightly is a wrapper change only:
+# a ScheduledSparkApplication with the same spec.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: risk-analytics
+  namespace: lakehouse
+  labels: { app.kubernetes.io/part-of: paper-company, app.kubernetes.io/component: lakehouse-spark }
+spec:
+  type: Scala
+  mode: cluster
+  image: "paper-company/spark-jobs:dev"
+  imagePullPolicy: IfNotPresent
+  sparkVersion: "3.5.1"
+  mainClass: com.papercompany.lakehouse.risk.RiskAnalytics
+  mainApplicationFile: "local:///opt/spark/jars/lakehouse-spark-assembly.jar"
+  restartPolicy:
+    type: Never
+  sparkConf:
+    spark.sql.extensions: "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions"
+    spark.sql.catalog.paper_company: "org.apache.iceberg.spark.SparkCatalog"
+    spark.sql.catalog.paper_company.catalog-impl: "org.apache.iceberg.rest.RESTCatalog"
+    spark.sql.catalog.paper_company.uri: "http://lakekeeper.lakehouse.svc.cluster.local:8181/catalog"
+    spark.sql.catalog.paper_company.warehouse: "paper-company"
+    spark.sql.catalog.paper_company.io-impl: "org.apache.iceberg.aws.s3.S3FileIO"
+    # 2 executors x 2 cores = 4 cores of real parallelism for the
+    # join/window/repartition stage - see RiskTransform.RiskPartitionCount's
+    # doc comment for how the 8-way repartition relates to this.
+    spark.sql.shuffle.partitions: "8"
+    # Native Spark metrics in Prometheus text format on the driver UI port:
+    # /metrics/prometheus (driver: DAG scheduler, block manager, JVM)
+    # and /metrics/executors/prometheus (per-executor aggregates). Scraped by
+    # the lgtm collector via the driver pod annotations below. A fixed
+    # namespace keeps series names stable; Spark's default is the app id,
+    # which changes on every submission.
+    spark.ui.prometheus.enabled: "true"
+    spark.metrics.namespace: "risk_analytics"
+    spark.metrics.conf.*.sink.prometheusServlet.class: "org.apache.spark.metrics.sink.PrometheusServlet"
+    spark.metrics.conf.*.sink.prometheusServlet.path: "/metrics/prometheus"
+    spark.metrics.conf.driver.source.jvm.class: "org.apache.spark.metrics.source.JvmSource"
+    spark.metrics.appStatusSource.enabled: "true"
+  driver:
+    cores: 1
+    memory: "2048m"
+    labels: { version: "3.5.1" }
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "4040"
+      prometheus.io/path: "/metrics/prometheus/"
+    serviceAccount: spark-operator-spark
+    env:
+      # Job-level telemetry over OTLP (lakehouse-spark/README.md, "Metrics").
+      # Driver only: executors run no OTel SDK.
+      - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        value: "http://lgtm.observability.svc.cluster.local:4318"
+      - name: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: "http/protobuf"
+      - name: OTEL_SERVICE_NAME
+        value: "risk-analytics"
+      - name: OTEL_RESOURCE_ATTRIBUTES
+        value: "service.namespace=paper-company,deployment.environment.name=kind"
+      - name: OTEL_METRIC_EXPORT_INTERVAL
+        value: "10000"
+      - name: MINIO_ENDPOINT
+        value: "http://minio.lakehouse.svc.cluster.local:9000"
+      - name: MINIO_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: minio-credentials
+            key: MINIO_ROOT_USER
+      - name: MINIO_SECRET_KEY
+        valueFrom:
+          secretKeyRef:
+            name: minio-credentials
+            key: MINIO_ROOT_PASSWORD
+      - name: SYNTHETIC_ORDER_COUNT
+        value: "500000"
+      - name: SYNTHETIC_CUSTOMER_COUNT
+        value: "2000"
+  executor:
+    instances: 2
+    cores: 2
+    memory: "2048m"
+    labels: { version: "3.5.1" }
+    env:
+      - name: MINIO_ENDPOINT
+        value: "http://minio.lakehouse.svc.cluster.local:9000"
+      - name: MINIO_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: minio-credentials
+            key: MINIO_ROOT_USER
+      - name: MINIO_SECRET_KEY
+        valueFrom:
+          secretKeyRef:
+            name: minio-credentials
+            key: MINIO_ROOT_PASSWORD
+      - name: SYNTHETIC_ORDER_COUNT
+        value: "500000"
+      - name: SYNTHETIC_CUSTOMER_COUNT
+        value: "2000"

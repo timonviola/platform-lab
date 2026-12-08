@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# NOTE: the `lakehouse` Namespace object itself lives in k8s/base/namespaces/
+# (shared across all lakehouse-* components); this kustomization only sets the
+# target namespace for the resources below, it does not declare the Namespace.
+namespace: lakehouse
+
+resources:
+  - lakekeeper-postgres-secret.yaml
+  - lakekeeper-postgres-pvc.yaml
+  - lakekeeper-postgres-deployment.yaml
+  - lakekeeper-postgres-service.yaml
+  - lakekeeper-secret.yaml
+  - lakekeeper-migrate-job.yaml
+  - lakekeeper-deployment.yaml
+  - lakekeeper-service.yaml
+  - minio-secret.yaml
+  - minio-pvc.yaml
+  - minio-deployment.yaml
+  - minio-service.yaml
+  - trino-config.yaml
+  - trino-coordinator-deployment.yaml
+  - trino-coordinator-service.yaml
+  - trino-worker-deployment.yaml
+  - bootstrap-job.yaml
+
+images:
+  - name: lakehouse-catalog-init
+    newName: lakehouse-catalog-init
+    newTag: local
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: paper-company
+      app.kubernetes.io/component: lakehouse-catalog
+    includeSelectors: false

@@ -1,0 +1,44 @@
+[package]
+name = "event-backbone"
+version = "0.1.0"
+edition = "2021"
+description = "Transactional-outbox relay: polls erp-core's outbox_events table and publishes canonical event envelopes to Redpanda/Kafka."
+
+[[bin]]
+name = "event-backbone"
+path = "src/main.rs"
+
+[[bin]]
+name = "demo-consumer"
+path = "src/bin/demo_consumer.rs"
+
+[[bin]]
+name = "schema-evolution-demo"
+path = "src/bin/schema_evolution_demo.rs"
+
+[lib]
+name = "event_backbone"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
+rdkafka = { version = "0.37", features = ["tokio"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "json", "chrono", "uuid"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+async-trait = "0.1"
+anyhow = "1"
+opentelemetry = { version = "0.33", features = ["trace", "metrics"] }
+opentelemetry_sdk = { version = "0.33", features = ["trace", "metrics"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "metrics"] }
+tracing-opentelemetry = "0.34"
+
+[dev-dependencies]
+opentelemetry_sdk = { version = "0.33", features = ["testing", "trace", "metrics"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "test-util"] }

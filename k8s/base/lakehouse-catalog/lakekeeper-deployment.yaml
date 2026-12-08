@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lakekeeper
+  labels:
+    app.kubernetes.io/name: lakekeeper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lakekeeper
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lakekeeper
+    spec:
+      # Served by `lakekeeper serve` (REST catalog API on :8181 under
+      # /catalog, management API under /management, UI under /ui). Requires
+      # the lakekeeper-migrate Job to have completed at least once.
+      containers:
+        - name: lakekeeper
+          image: quay.io/lakekeeper/catalog:v0.15.1
+          args: ["serve"]
+          ports:
+            - containerPort: 8181
+              name: http
+          envFrom:
+            - secretRef:
+                name: lakekeeper-credentials
+          env:
+            - name: LAKEKEEPER__BASE_URI
+              value: "http://lakekeeper.lakehouse.svc.cluster.local:8181"
+            # No LAKEKEEPER__OPENID_PROVIDER_URI is set, so Lakekeeper runs
+            # unauthenticated. docs/governance.md §1 lists what that does and
+            # does not enforce, and the settings that enable OIDC + OpenFGA.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1
+              memory: 1Gi

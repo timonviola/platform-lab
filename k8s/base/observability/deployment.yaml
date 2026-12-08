@@ -1,0 +1,85 @@
+# grafana/otel-lgtm: OTel Collector, Prometheus, Tempo, Loki, Pyroscope and
+# Grafana as one pod. Built for development; see README.md for what a
+# production split looks like.
+#
+# Storage is an emptyDir at /data: metrics, traces and logs are lost when the
+# pod is rescheduled or restarted. That is the intended lifecycle for a local
+# cluster (telemetry from a previous run is noise), and it keeps the stack
+# free of PVCs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lgtm
+  labels: { app.kubernetes.io/name: lgtm }
+spec:
+  replicas: 1
+  # Single-writer TSDB/WAL directories; never run two pods side by side.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: lgtm }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: lgtm }
+    spec:
+      serviceAccountName: lgtm
+      containers:
+        - name: lgtm
+          image: grafana/otel-lgtm:0.42.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: otlp-grpc, containerPort: 4317 }
+            - { name: otlp-http, containerPort: 4318 }
+            - { name: grafana, containerPort: 3000 }
+            - { name: prometheus, containerPort: 9090 }
+          env:
+            # Local-only: anyone who can reach port 3000 is a Grafana admin, so
+            # dashboards open without a login. The image defaults to the same;
+            # set here so the choice is visible in the manifest.
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "true" }
+            - { name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Admin }
+            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /otel-lgtm/paper-company-dashboards/platform-order-flow.json }
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: otelcol-config
+              mountPath: /otel-lgtm/otelcol-config.yaml
+              subPath: otelcol-config.yaml
+            - name: grafana-provisioning
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/paper-company.yaml
+              subPath: grafana-dashboard-provider.yaml
+            - name: dashboards
+              mountPath: /otel-lgtm/paper-company-dashboards
+          # run-all.sh touches /tmp/ready once every component answers its
+          # health endpoint; the image's healthcheck script checks both.
+          startupProbe:
+            exec: { command: [/otel-lgtm/docker/healthcheck.sh] }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: [/otel-lgtm/docker/healthcheck.sh] }
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ready, port: 13133 }
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 5Gi
+        - name: otelcol-config
+          configMap:
+            name: lgtm-otelcol-config
+        - name: grafana-provisioning
+          configMap:
+            name: lgtm-grafana-provisioning
+        - name: dashboards
+          configMap:
+            name: lgtm-dashboards

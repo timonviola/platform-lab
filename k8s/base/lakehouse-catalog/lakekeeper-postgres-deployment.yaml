@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lakekeeper-postgres
+  labels:
+    app.kubernetes.io/name: lakekeeper-postgres
+spec:
+  replicas: 1
+  # Single-replica Deployment + PVC rather than a StatefulSet: one instance
+  # with a stable volume is all a StatefulSet would add here. Production
+  # would use a managed Postgres or an operator (CloudNativePG) for HA and
+  # backups. Same call as erp-postgres.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lakekeeper-postgres
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lakekeeper-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+              name: postgres
+          envFrom:
+            - secretRef:
+                name: lakekeeper-postgres-credentials
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "lakekeeper"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "lakekeeper"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: lakekeeper-postgres-data

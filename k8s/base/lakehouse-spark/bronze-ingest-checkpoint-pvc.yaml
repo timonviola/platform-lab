@@ -1,0 +1,17 @@
+# PVC backing BronzeIngest's Structured Streaming checkpoint directories
+# (one subdirectory per topic/table under /checkpoints, see
+# com.papercompany.lakehouse.bronze.BronzeIngest's CHECKPOINT_ROOT env var).
+# A long-lived streaming query needs a stable, durable checkpoint location
+# that survives driver pod restarts - an emptyDir would lose offsets/state
+# on every restart and defeat exactly-once-ish recovery semantics.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bronze-ingest-checkpoints
+  namespace: lakehouse
+  labels: { app.kubernetes.io/part-of: paper-company, app.kubernetes.io/component: lakehouse-spark }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi

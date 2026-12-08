@@ -1,0 +1,78 @@
+# Helm values for the official `redpanda/redpanda` chart, tuned for a single-broker,
+# resource-constrained `kind` deployment. Production differs mainly in
+# replicas (3), TLS, SASL, and storage class; see the chart's AKS/EKS/GKE guides.
+# Values schema: https://docs.redpanda.com/current/reference/k-redpanda-helm-spec/
+#
+# Installed by `make bootstrap`:
+#   helm repo add redpanda https://charts.redpanda.com
+#   helm upgrade --install redpanda redpanda/redpanda \
+#     -f k8s/base/event-backbone/redpanda-values.yaml --namespace streaming --create-namespace
+
+statefulset:
+  replicas: 1
+  # One broker locally (production: 3, replication factor 3). The chart's
+  # default podAntiAffinity (one broker per node) is moot with replicas: 1.
+
+resources:
+  cpu:
+    cores: 1
+  memory:
+    # The chart reserves ~20% of container memory for non-Redpanda processes and
+    # passes the rest to Redpanda's --memory flag; 1.5-2Gi is a reasonable floor for
+    # a laptop-class kind node. Keep this in the 1-2Gi range to fit a resource
+    # constrained 2-worker kind cluster (`kind-cluster.yaml`) alongside the rest of
+    # the stack (erp-core, lakehouse services, Spark executors).
+    container:
+      max: 1536Mi
+      # The chart's entry-point rejects configs where
+      # (redpanda-memory + reserve-memory) > container memory; at 768Mi that
+      # is 614 + 201 > 768. 1Gi leaves headroom.
+      min: 1024Mi
+
+storage:
+  persistentVolume:
+    enabled: true
+    size: 2Gi
+    # kind's default StorageClass ("standard", rancher local-path provisioner).
+
+# TLS would add cert-manager as a hard dependency for a single-node, in-cluster-only
+# broker. Disabled locally; required in production.
+tls:
+  enabled: false
+
+# No NodePort/LoadBalancer exposure: per docs/contracts.md, only event-backbone and
+# the `lakehouse` Spark jobs talk to the broker, via in-cluster DNS
+# (`redpanda.streaming.svc.cluster.local`).
+external:
+  enabled: false
+
+# Redpanda's embedded, Confluent-API-compatible schema registry; event-backbone
+# registers the envelope and per-topic schemas against it at startup.
+listeners:
+  # The chart's internal Kafka listener defaults to 9093. Pinned to 9092 so
+  # the deployment conforms to docs/contracts.md
+  # (`redpanda.streaming.svc.cluster.local:9092`), not the other way round.
+  kafka:
+    port: 9092
+  schemaRegistry:
+    enabled: true
+    port: 8081
+
+# Redpanda Console ships as a subchart of this chart and defaults to enabled; keep it
+# on for ad-hoc topic/schema inspection (`kubectl port-forward` to its Service).
+console:
+  enabled: true
+
+# SASL/mTLS and Redpanda RBAC are off for the local cluster (see docs/contracts.md
+# "Non-goals"). Production enables SASL/SCRAM per client with topic-level ACLs.
+auth:
+  sasl:
+    enabled: false
+
+# Per-group lag series (redpanda_kafka_consumer_group_lag_{max,sum}) on
+# /public_metrics, scraped by the observability collector. The chart's
+# default is [group, partition]. A cluster property, applied without a
+# broker restart (`rpk cluster config set` on a running cluster).
+config:
+  cluster:
+    enable_consumer_group_metrics: [group, partition, consumer_lag]

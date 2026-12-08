@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-gateway
+  labels:
+    app.kubernetes.io/name: mcp-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp-gateway
+    spec:
+      containers:
+        - name: mcp-gateway
+          image: mcp-gateway:local
+          ports:
+            - name: http
+              containerPort: 7331
+          env:
+            - name: MCP_LISTEN_ADDR
+              value: ":7331"
+            # Service DNS names per docs/contracts.md.
+            - name: ERP_CORE_URL
+              value: "http://erp-core.erp.svc.cluster.local:8080"
+            - name: TRINO_URL
+              value: "http://trino.lakehouse.svc.cluster.local:8080"
+            - name: MCP_AUDIT_DB_PATH
+              value: "/data/audit.db"
+            - name: MCP_LAKEHOUSE_MAX_ROWS
+              value: "500"
+            - name: MCP_LAKEHOUSE_QUERY_TIMEOUT_S
+              value: "10"
+            # OpenTelemetry SDK config (standard OTEL_* env). Unset
+            # OTEL_EXPORTER_OTLP_ENDPOINT to disable export; the service then runs
+            # with no-op providers.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://lgtm.observability.svc.cluster.local:4318"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "http/protobuf"
+            - name: OTEL_SERVICE_NAME
+              value: "mcp-gateway"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "service.namespace=paper-company,deployment.environment.name=kind"
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "10000"
+            # No MCP_JWT_SECRET_DEV_FALLBACK here on purpose: in-cluster the
+            # JWT signing key comes only from the mounted Secret below. Files
+            # (unlike env vars) are not exposed via /proc/<pid>/environ or
+            # `kubectl describe`, and can be rotated without a pod restart.
+          volumeMounts:
+            - name: jwt-secret
+              mountPath: /etc/mcp-gateway/secret
+              readOnly: true
+            - name: audit-data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: jwt-secret
+          secret:
+            secretName: mcp-jwt-secret
+            items:
+              - key: jwt-secret
+                path: jwt-secret
+        # emptyDir is fine for a demo audit log; a real deployment would use
+        # a PVC (single replica, same rationale as erp-core's Postgres) if
+        # the audit trail needs to survive pod restarts.
+        - name: audit-data
+          emptyDir: {}

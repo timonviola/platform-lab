@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://paper-company.demo/schemas/envelope.v1.json",
+  "title": "Canonical Event Envelope v1",
+  "description": "Shared envelope for all erp.*.v1 topics, per docs/contracts.md. Per-topic schemas extend this by constraining `event_type` and `payload`.",
+  "type": "object",
+  "required": ["event_id", "event_type", "version", "occurred_at", "trace_id", "source", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Idempotency key. Consumers must dedupe on this value."
+    },
+    "event_type": {
+      "type": "string",
+      "description": "Dotted event name, e.g. order.created, invoice.issued, shipment.dispatched."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Envelope/schema version. Breaking changes bump this and the topic suffix (.v2)."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 UTC timestamp of when the business event occurred."
+    },
+    "trace_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Correlates a business flow across hops (order -> invoice -> shipment)."
+    },
+    "source": {
+      "type": "string",
+      "const": "erp-core"
+    },
+    "payload": {
+      "type": "object",
+      "description": "event_type-specific body. Owned by erp-core; event-backbone passes it through near-verbatim. See per-topic schema for the (loosely enforced) shape."
+    }
+  }
+}

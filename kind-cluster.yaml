@@ -1,0 +1,35 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: paper-company
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # mcp-gateway: the only intended entry point for agents.
+      # Host ports live in the 27000-29999 range to avoid colliding with services
+      # commonly bound on a developer machine (8080, 5432, 9000, ...).
+      - containerPort: 30731
+        hostPort: 27331
+        protocol: TCP
+      # Trino UI/API, handy for manual exploration
+      - containerPort: 30808
+        hostPort: 28080
+        protocol: TCP
+      # Lakekeeper REST catalog API
+      - containerPort: 30181
+        hostPort: 28181
+        protocol: TCP
+      # MinIO console
+      - containerPort: 30901
+        hostPort: 29001
+        protocol: TCP
+      # Grafana (otel-lgtm): dashboards, Tempo traces, Prometheus explore
+      - containerPort: 30300
+        hostPort: 27300
+        protocol: TCP
+      # OTLP/HTTP into the lgtm collector, for processes running on the host
+      # (e.g. the e2e agent via `make agent`)
+      - containerPort: 30318
+        hostPort: 27318
+        protocol: TCP
+  - role: worker
+  - role: worker

@@ -1,0 +1,36 @@
+# Topics are deployment artifacts, created idempotently before any client
+# starts. bronze-ingest subscribes before event-backbone has necessarily
+# produced anything, and a Structured Streaming Kafka source fails with
+# UnknownTopicOrPartitionException on a missing topic. Explicit creation
+# also pins partition count and replication instead of broker defaults.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redpanda-create-topics
+  namespace: streaming
+  labels:
+    app.kubernetes.io/name: redpanda-create-topics
+    app.kubernetes.io/part-of: paper-company
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redpanda-create-topics
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: create-topics
+          image: docker.redpanda.com/redpandadata/redpanda:v26.3.1
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              for topic in erp.orders.v1 erp.invoices.v1 erp.shipments.v1 erp.dlq.v1; do
+                rpk topic create "$topic" -p 3 -r 1 \
+                  --brokers redpanda.streaming.svc.cluster.local:9092 \
+                  || rpk topic describe "$topic" --brokers redpanda.streaming.svc.cluster.local:9092 >/dev/null
+              done
+              echo "topics ready:"
+              rpk topic list --brokers redpanda.streaming.svc.cluster.local:9092

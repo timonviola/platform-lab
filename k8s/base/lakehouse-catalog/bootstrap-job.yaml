@@ -1,0 +1,102 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lakehouse-bootstrap
+  labels:
+    app.kubernetes.io/name: lakehouse-bootstrap
+spec:
+  # Idempotent (verified live - safe to re-run / re-apply): bootstrap.sh
+  # checks for an existing warehouse/namespace before creating anything.
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lakehouse-bootstrap
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-for-lakekeeper
+          image: curlimages/curl:8.11.0
+          command:
+            - sh
+            - -c
+            - |
+              until curl -sf http://lakekeeper.lakehouse.svc.cluster.local:8181/health >/dev/null; do
+                echo "waiting for lakekeeper..."; sleep 3;
+              done
+        - name: wait-for-minio
+          image: curlimages/curl:8.11.0
+          command:
+            - sh
+            - -c
+            - |
+              until curl -sf http://minio.lakehouse.svc.cluster.local:9000/minio/health/ready >/dev/null; do
+                echo "waiting for minio..."; sleep 3;
+              done
+        # Ensure the `warehouse` bucket exists before Lakekeeper's warehouse
+        # creation call tries to storage-validate against it. mc's image has
+        # no shell, so each mc invocation is its own init container sharing
+        # the `mc-config` emptyDir for its on-disk alias config.
+        - name: minio-mc-alias
+          image: cgr.dev/chainguard/minio-client@sha256:6e5e793e3197a0a5135a3f8fcbddfdef3fb7bdcaf43b1da742387ada1f6c7a98
+          args:
+            - alias
+            - set
+            - local
+            - http://minio.lakehouse.svc.cluster.local:9000
+            - $(MINIO_ACCESS_KEY)
+            - $(MINIO_SECRET_KEY)
+          env:
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: MINIO_ROOT_USER
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: MINIO_ROOT_PASSWORD
+          volumeMounts:
+            - name: mc-config
+              mountPath: /home/nonroot/.mc
+        - name: minio-make-bucket
+          image: cgr.dev/chainguard/minio-client@sha256:6e5e793e3197a0a5135a3f8fcbddfdef3fb7bdcaf43b1da742387ada1f6c7a98
+          args: ["mb", "--ignore-existing", "local/warehouse"]
+          volumeMounts:
+            - name: mc-config
+              mountPath: /home/nonroot/.mc
+      containers:
+        - name: bootstrap
+          image: lakehouse-catalog-init:local
+          env:
+            - name: LAKEKEEPER_URL
+              value: "http://lakekeeper.lakehouse.svc.cluster.local:8181"
+            - name: MINIO_ENDPOINT
+              value: "http://minio.lakehouse.svc.cluster.local:9000"
+            - name: WAREHOUSE_NAME
+              value: "paper-company"
+            - name: WAREHOUSE_BUCKET
+              value: "warehouse"
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: MINIO_ROOT_USER
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: MINIO_ROOT_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+      securityContext:
+        fsGroup: 65532
+      volumes:
+        - name: mc-config
+          emptyDir: {}

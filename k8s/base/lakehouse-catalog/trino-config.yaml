@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-config
+  labels:
+    app.kubernetes.io/name: trino
+data:
+  jvm.config: |
+    -server
+    -Xmx2G
+    -XX:InitialRAMPercentage=80
+    -XX:MaxRAMPercentage=80
+    -XX:G1HeapRegionSize=32M
+    -XX:+ExplicitGCInvokesConcurrent
+    -XX:+HeapDumpOnOutOfMemoryError
+    -XX:+ExitOnOutOfMemoryError
+    -Djdk.attach.allowAttachSelf=true
+
+  log.properties: |
+    io.trino=INFO
+
+  node.properties: |
+    node.environment=paper_company
+    node.data-dir=/data/trino
+
+  # coordinator=true, worker nodes get their own node-scheduler setting below.
+  coordinator-config.properties: |
+    coordinator=true
+    node-scheduler.include-coordinator=false
+    http-server.http.port=8080
+    discovery.uri=http://trino.lakehouse.svc.cluster.local:8080
+    query.max-memory=2GB
+    query.max-memory-per-node=1GB
+
+  worker-config.properties: |
+    coordinator=false
+    http-server.http.port=8080
+    discovery.uri=http://trino.lakehouse.svc.cluster.local:8080
+    query.max-memory=2GB
+    query.max-memory-per-node=1GB
+
+  # Iceberg connector pointed at Lakekeeper's REST catalog endpoint. Lakekeeper
+  # requires the warehouse identifier (its *name* works - the Iceberg REST
+  # client resolves it to the warehouse's internal UUID prefix via
+  # `GET /catalog/v1/config?warehouse=<name>`, verified live against a real
+  # Lakekeeper instance during this build) via `iceberg.rest-catalog.warehouse`.
+  # `iceberg.rest-catalog.security=NONE` (the default) matches Lakekeeper
+  # running unsecured (see README governance section) - no bearer token is
+  # sent. S3 access uses Trino's native S3 filesystem against MinIO with
+  # static credentials (Lakekeeper's vended-credentials/STS flow needs an STS
+  # endpoint, which plain MinIO community builds don't expose - also
+  # documented in the README).
+  iceberg.properties: |
+    connector.name=iceberg
+    iceberg.catalog.type=rest
+    iceberg.rest-catalog.uri=http://lakekeeper.lakehouse.svc.cluster.local:8181/catalog
+    iceberg.rest-catalog.warehouse=paper-company
+    iceberg.rest-catalog.security=NONE
+    iceberg.rest-catalog.vended-credentials-enabled=false
+    fs.native-s3.enabled=true
+    s3.endpoint=http://minio.lakehouse.svc.cluster.local:9000
+    s3.region=us-east-1
+    s3.path-style-access=true
+    s3.aws-access-key=${ENV:MINIO_ACCESS_KEY}
+    s3.aws-secret-key=${ENV:MINIO_SECRET_KEY}

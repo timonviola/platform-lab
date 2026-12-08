@@ -1,0 +1,28 @@
+# In-cluster endpoint for every SDK (OTEL_EXPORTER_OTLP_ENDPOINT, see
+# docs/contracts.md) and for Grafana.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lgtm
+  labels: { app.kubernetes.io/name: lgtm }
+spec:
+  selector: { app.kubernetes.io/name: lgtm }
+  ports:
+    - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http }
+    - { name: grafana, port: 3000, targetPort: grafana }
+---
+# Host access through kind's extraPortMappings (kind-cluster.yaml):
+# 30300 -> localhost:27300 (Grafana), 30318 -> localhost:27318 (OTLP/HTTP,
+# for processes running on the host such as the e2e agent).
+apiVersion: v1
+kind: Service
+metadata:
+  name: lgtm-nodeport
+  labels: { app.kubernetes.io/name: lgtm }
+spec:
+  type: NodePort
+  selector: { app.kubernetes.io/name: lgtm }
+  ports:
+    - { name: grafana, port: 3000, targetPort: grafana, nodePort: 30300 }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http, nodePort: 30318 }

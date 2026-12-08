@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# NOTE: the `gateway` Namespace object itself lives in k8s/base/namespaces/
+# (shared layout); this kustomization only sets the target namespace for the
+# resources below, it does not declare the Namespace.
+namespace: gateway
+
+resources:
+  - secret.yaml
+  - deployment.yaml
+  - service.yaml
+
+images:
+  - name: mcp-gateway
+    newName: mcp-gateway
+    newTag: local
+
+commonLabels:
+  app.kubernetes.io/part-of: paper-company
+  app.kubernetes.io/component: mcp-gateway

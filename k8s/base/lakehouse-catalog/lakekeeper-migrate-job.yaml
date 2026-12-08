@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lakekeeper-migrate
+  labels:
+    app.kubernetes.io/name: lakekeeper-migrate
+spec:
+  # Lakekeeper requires `lakekeeper migrate` to be run against the Postgres
+  # backend once before `serve` will come up healthy (verified live: `serve`
+  # against an un-migrated DB fails pool checks). Re-running `migrate` is
+  # idempotent (it's a plain sqlx migration runner), so this Job is safe to
+  # re-apply on every `kubectl apply -k`.
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lakekeeper-migrate
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -h lakekeeper-postgres.lakehouse.svc.cluster.local -p 5432 -U lakekeeper; do
+                echo "waiting for lakekeeper-postgres..."; sleep 2;
+              done
+      containers:
+        - name: migrate
+          image: quay.io/lakekeeper/catalog:v0.15.1
+          args: ["migrate"]
+          envFrom:
+            - secretRef:
+                name: lakekeeper-credentials
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

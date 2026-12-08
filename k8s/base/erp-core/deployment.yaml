@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: erp-core
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: erp-core
+    app.kubernetes.io/part-of: paper-company
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: erp-core
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: erp-core
+        app.kubernetes.io/part-of: paper-company
+    spec:
+      containers:
+        - name: erp-core
+          image: erp-core:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: erp-core-config
+          env:
+            - name: DATABASE_URL
+              value: postgres://erp:erp@erp-postgres.erp.svc.cluster.local:5432/erp_core?sslmode=disable
+            # OpenTelemetry SDK config (standard OTEL_* env). Unset
+            # OTEL_EXPORTER_OTLP_ENDPOINT to disable export; the service then runs
+            # with no-op providers.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://lgtm.observability.svc.cluster.local:4318"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "http/protobuf"
+            - name: OTEL_SERVICE_NAME
+              value: "erp-core"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "service.namespace=paper-company,deployment.environment.name=kind"
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "10000"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: idoc-outbound
+              mountPath: /app/idoc_outbound
+            - name: idoc-inbound
+              mountPath: /app/idoc_inbound
+      volumes:
+        # emptyDir is fine for a single-replica demo; a real deployment would
+        # use a PVC (or, better, not use the filesystem at all for this).
+        - name: idoc-outbound
+          emptyDir: {}
+        - name: idoc-inbound
+          emptyDir: {}

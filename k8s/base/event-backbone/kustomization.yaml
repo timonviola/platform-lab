@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: streaming
+resources:
+  - erp-postgres-credentials-secret.yaml
+  - redpanda-create-topics-job.yaml
+  - deployment.yaml

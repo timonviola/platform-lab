@@ -1,0 +1,6 @@
+idoc_outbound/*.idoc
+idoc_outbound/.exported_*
+idoc_inbound/*.idoc
+idoc_inbound/*.processed
+idoc_inbound/*.rejected
+.git

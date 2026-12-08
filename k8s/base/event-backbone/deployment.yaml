@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: event-backbone
+  namespace: streaming
+  labels:
+    app.kubernetes.io/name: event-backbone
+    app.kubernetes.io/part-of: paper-company
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: event-backbone
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: event-backbone
+        app.kubernetes.io/part-of: paper-company
+    spec:
+      containers:
+        - name: event-backbone
+          image: event-backbone:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: erp-postgres-credentials
+                  key: database-url
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "redpanda.streaming.svc.cluster.local:9092"
+            - name: SCHEMA_REGISTRY_URL
+              value: "http://redpanda.streaming.svc.cluster.local:8081"
+            - name: POLL_INTERVAL_SECS
+              value: "2"
+            - name: POLL_BATCH_LIMIT
+              value: "100"
+            - name: RUST_LOG
+              value: "info,event_backbone=debug"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://lgtm.observability.svc.cluster.local:4318"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "http/protobuf"
+            - name: OTEL_SERVICE_NAME
+              value: "event-backbone"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "service.namespace=paper-company,deployment.environment.name=kind"
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "10000"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          # No inbound Service: this is a poller, not a server. Traces and metrics
+          # are pushed over OTLP, so nothing needs to scrape it.
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pgrep -f /usr/local/bin/event-backbone"]
+            initialDelaySeconds: 5
+            periodSeconds: 30

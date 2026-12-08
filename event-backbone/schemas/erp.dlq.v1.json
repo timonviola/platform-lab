@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://paper-company.demo/schemas/erp.dlq.v1.json",
+  "title": "erp.dlq.v1",
+  "description": "Dead-letter topic. Any erp.*.v1 message that fails to serialize/publish after N retries lands here wrapped with error metadata, alongside the original (best-effort) envelope.",
+  "type": "object",
+  "required": ["error_message", "original_topic", "failed_at", "retry_count"],
+  "properties": {
+    "error_message": { "type": "string" },
+    "original_topic": { "type": "string" },
+    "failed_at": { "type": "string", "format": "date-time" },
+    "retry_count": { "type": "integer", "minimum": 1 },
+    "outbox_event_id": {
+      "type": ["string", "integer"],
+      "description": "Primary key of the offending row in erp-core's outbox_events table, for replay/triage."
+    },
+    "original_event_type": { "type": ["string", "null"] },
+    "original_envelope": {
+      "description": "Best-effort copy of the canonical envelope that failed to publish, if one could be constructed.",
+      "type": ["object", "null"]
+    }
+  },
+  "additionalProperties": false
+}

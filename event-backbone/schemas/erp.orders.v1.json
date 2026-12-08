@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://paper-company.demo/schemas/erp.orders.v1.json",
+  "title": "erp.orders.v1",
+  "description": "Canonical envelope for order.* events. payload shape is owned by erp-core and intentionally loosely constrained (additionalProperties allowed) since erp-core's payload_json fields are not frozen yet. order_id is the only field event-backbone relies on, to compute the partition key.",
+  "allOf": [
+    { "$ref": "envelope.v1.json" },
+    {
+      "type": "object",
+      "properties": {
+        "event_type": {
+          "enum": ["order.created", "order.updated"]
+        },
+        "payload": {
+          "type": "object",
+          "required": ["order_id"],
+          "properties": {
+            "order_id": { "type": "string" },
+            "customer_id": { "type": "string" },
+            "status": { "type": "string" },
+            "total_amount": { "type": "number" },
+            "currency": { "type": "string" },
+            "priority": {
+              "type": "string",
+              "description": "OPTIONAL field added in the schema-evolution demo (see scripts/schema_evolution_demo.py). Old consumers that don't know about it must keep working unaffected."
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    }
+  ]
+}

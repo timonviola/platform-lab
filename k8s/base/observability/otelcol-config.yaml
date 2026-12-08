@@ -1,0 +1,172 @@
+# Replaces /otel-lgtm/otelcol-config.yaml in grafana/otel-lgtm:0.42.0. The
+# receivers, exporters and pipelines below are the image's own config; the
+# only addition is the `prometheus/platform` receiver, which pulls native
+# metrics from components that do not speak OTLP (Redpanda, Trino, Spark).
+# Re-diff against the image's file when bumping the tag:
+#   docker run --rm --entrypoint cat grafana/otel-lgtm:<tag> /otel-lgtm/otelcol-config.yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - http://*
+  prometheus/collector:
+    config:
+      scrape_configs:
+        - job_name: "opentelemetry-collector"
+          scrape_interval: 1s
+          static_configs:
+            - targets: ["127.0.0.1:8888"]
+
+  # Target discovery is kubernetes_sd (role: pod) rather than static targets:
+  # Spark driver pods get a new name and IP on every submission, and pod
+  # discovery follows Redpanda/Trino through restarts without DNS caching
+  # issues. Third-party pods are selected by the labels their chart/manifest
+  # already sets, so the Redpanda Helm release needs no change (and no broker
+  # restart) to become scrapeable; Trino needs a dedicated job anyway because
+  # /metrics rejects requests without X-Trino-User. Everything else opts in
+  # with the conventional prometheus.io/{scrape,port,path} pod annotations.
+  # The receiver turns discovery metadata into k8s.* resource attributes
+  # (k8s_pod_name, k8s_namespace_name, ... in PromQL), and the scrape job name
+  # into service.name / `job`. `$$` escapes `$` from the collector's own
+  # ${env:...} expansion.
+  prometheus/platform:
+    config:
+      global:
+        scrape_interval: 15s
+        scrape_timeout: 10s
+      scrape_configs:
+        - job_name: redpanda
+          metrics_path: /public_metrics
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces: { names: [streaming] }
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_app_kubernetes_io_component]
+              regex: redpanda;redpanda-statefulset
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_container_port_number]
+              regex: "9644"
+              action: keep
+
+        - job_name: trino
+          metrics_path: /metrics
+          # Trino's HTTP server authenticates every request by user name, the
+          # metrics endpoint included (401 without the header). The value is
+          # only an identity for Trino's access log, no password is involved.
+          http_headers:
+            X-Trino-User:
+              values: [otel-collector]
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces: { names: [lakehouse] }
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+              regex: trino-coordinator
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_container_port_number]
+              regex: "8080"
+              action: keep
+          # The coordinator exposes ~11k series, mostly per-optimizer-rule
+          # timers and airlift HTTP client pools. Keep query lifecycle,
+          # cluster memory and failure detector series only.
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: trino_(execution_name_QueryManager|memory_name_ClusterMemoryManager|memory_type_ClusterMemoryPool|failuredetector_name_HeartbeatFailureDetector)_.*
+              action: keep
+            - source_labels: [__name__]
+              regex: .*_(AllTime|FifteenMinutes|FiveMinutes)(_.*)?|.*_P(01|05|10|25|75|90)|.*_Executor_.*
+              action: drop
+
+        # Spark executor aggregates are served by the driver UI on a second
+        # path, which the single-path annotation scheme cannot express.
+        - job_name: spark-executors
+          metrics_path: /metrics/executors/prometheus
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces: { names: [lakehouse] }
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_label_spark_role, __meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              regex: driver;true
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_container_port_name]
+              regex: spark-ui
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_label_spark_app_name]
+              target_label: spark_app_name
+
+        - job_name: kubernetes-pods
+          kubernetes_sd_configs:
+            - role: pod
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              regex: "true"
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_phase]
+              regex: Pending|Succeeded|Failed
+              action: drop
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              regex: (.+)
+              target_label: __metrics_path__
+            # One target per pod, not per declared container port.
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $$1:$$2
+              target_label: __address__
+            - source_labels: [__meta_kubernetes_pod_label_spark_app_name]
+              target_label: spark_app_name
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+    path: "/ready"
+
+processors:
+  batch:
+
+exporters:
+  otlp_http/metrics:
+    endpoint: http://127.0.0.1:9090/api/v1/otlp
+    tls:
+      insecure: true
+  otlp_http/traces:
+    endpoint: http://127.0.0.1:4418
+    tls:
+      insecure: true
+  otlp_http/logs:
+    endpoint: http://127.0.0.1:3100/otlp
+    tls:
+      insecure: true
+  otlp_grpc/profiles:
+    endpoint: http://127.0.0.1:4040
+    tls:
+      insecure: true
+  debug/metrics:
+    verbosity: detailed
+  debug/traces:
+    verbosity: detailed
+  debug/logs:
+    verbosity: detailed
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http/traces]
+    metrics:
+      receivers: [otlp, prometheus/collector, prometheus/platform]
+      processors: [batch]
+      exporters: [otlp_http/metrics]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http/logs]
+    profiles:
+      receivers: [otlp]
+      exporters: [otlp_grpc/profiles]

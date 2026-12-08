@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: erp-core
+  namespace: erp
+  labels:
+    app.kubernetes.io/name: erp-core
+    app.kubernetes.io/part-of: paper-company
+spec:
+  selector:
+    app.kubernetes.io/name: erp-core
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  # ClusterIP only, never NodePort/LoadBalancer: agents reach erp-core
+  # exclusively through mcp-gateway (docs/adr/0005).
+  type: ClusterIP

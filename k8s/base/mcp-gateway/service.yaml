@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # DNS name per docs/contracts.md: mcp-gateway.gateway.svc.cluster.local:7331
+  name: mcp-gateway
+  labels:
+    app.kubernetes.io/name: mcp-gateway
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: mcp-gateway
+  ports:
+    - name: http
+      port: 7331
+      targetPort: http
+      # Matches kind-cluster.yaml's extraPortMappings (containerPort: 30731 ->
+      # hostPort: 27331), giving the documented localhost:27331 external
+      # access for the demo/curl story. erp-core itself stays un-exposed —
+      # an agent only reaches it through this gateway.
+      nodePort: 30731

@@ -1,0 +1,29 @@
+# The collector's prometheus receiver discovers scrape targets through the
+# Kubernetes API (kubernetes_sd, role: pod) across namespaces, so it needs
+# cluster-wide read access to pods and nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lgtm
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: observability-lgtm-pod-discovery
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: observability-lgtm-pod-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: observability-lgtm-pod-discovery
+subjects:
+  - kind: ServiceAccount
+    name: lgtm
+    namespace: observability
