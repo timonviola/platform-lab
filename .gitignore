@@ -1,0 +1,29 @@
+.env
+.DS_Store
+dist/
+build/
+node_modules/
+
+# Editors / IDE
+.vscode/
+.idea/
+.metals/
+.bsp/
+.bloop/
+
+# Go
+/erp-core/bin/
+/mcp-gateway/bin/
+
+# Rust
+/event-backbone/target/
+
+# Scala/sbt
+/lakehouse-spark/target/
+/lakehouse-spark/project/target/
+/lakehouse-spark/project/project/
+*.class
+
+# kind / kube
+kubeconfig*.yaml
+
